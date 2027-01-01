@@ -28,10 +28,12 @@ jobs:
           if ! grep -q '应用版本：' <<< "$BODY"; then
             close "此 Issue 缺少环境信息（应用版本 / 设备），无法定位问题，已自动关闭。请通过 App 重新提交。"
           fi
-          # 同一作者同标题的开放 Issue 视为重复
-          dup=$(gh issue list --state open --author "$AUTHOR" --search "$(printf '%s' "$TITLE" | tr -d '"')" --json number --jq 'map(select(.number != '"$NUMBER"')) | length')
-          if [ "$dup" -gt 0 ]; then
+          # 同一作者**标题完全相同**的开放 Issue 视为重复（按作者列出后精确比对，不走自由文本搜索）
+          titles=$(gh issue list --state open --author "$AUTHOR" --json number,title --jq '.[] | select(.number != '"$NUMBER"') | .title')
+          if printf '%s\n' "$titles" | grep -Fqx -- "$TITLE"; then
             close "检测到你已提交过相同标题的开放 Issue，本条按重复关闭；请在原 Issue 下补充信息。"
           fi
-          gh issue edit "$NUMBER" --add-label "user-feedback" >/dev/null 2>&1 || true
+          # 标签不存在则创建（gh 不会自动创建），失败不再静默
+          gh label create "user-feedback" --color 1d76db --description "来自 App 内反馈" >/dev/null 2>&1 || true
+          gh issue edit "$NUMBER" --add-label "user-feedback"
           echo "triaged #$NUMBER"
