@@ -1,0 +1,37 @@
+name: Triage user feedback
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate marker / duplicates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          set -e
+          close() { gh issue close "$NUMBER" --comment "$1"; echo "closed: $1"; exit 0; }
+          if ! grep -q '<!-- abyss-feedback:v1 -->' <<< "$BODY"; then
+            close "此 Issue 缺少 App 反馈标记（<!-- abyss-feedback:v1 -->），已自动关闭。请通过深渊工具「设置 → 反馈」提交，或在正文补全环境信息后重开。"
+          fi
+          if ! grep -q '应用版本：' <<< "$BODY"; then
+            close "此 Issue 缺少环境信息（应用版本 / 设备），无法定位问题，已自动关闭。请通过 App 重新提交。"
+          fi
+          # 同一作者同标题的开放 Issue 视为重复
+          dup=$(gh issue list --state open --author "$AUTHOR" --search "$(printf '%s' "$TITLE" | tr -d '"')" --json number --jq 'map(select(.number != '"$NUMBER"')) | length')
+          if [ "$dup" -gt 0 ]; then
+            close "检测到你已提交过相同标题的开放 Issue，本条按重复关闭；请在原 Issue 下补充信息。"
+          fi
+          gh issue edit "$NUMBER" --add-label "user-feedback" >/dev/null 2>&1 || true
+          echo "triaged #$NUMBER"
